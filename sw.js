@@ -1,5 +1,5 @@
-// Haushaltsbuch – Offline-Betrieb (web-v4). Erst Netz, sonst gespeicherte Kopie.
-const C = "haushaltsbuch-web-v4";
+// Haushaltsbuch – Offline-Betrieb (web-v5). Erst Netz, sonst gespeicherte Kopie.
+const C = "haushaltsbuch-web-v5";
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(["./", "./index.html", "./manifest.json", "./icon.png"]))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C).map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", (e) => {

@@ -85,6 +85,11 @@ table.t tr.kh td { background: var(--sunk); font-weight: 600; font-size: .78rem;
 #toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%) translateY(20px); background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: .9rem; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 50; max-width: calc(100vw - 32px); text-align: center; }
 #toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
 .ver { text-align: center; font-size: .75rem; color: var(--muted); margin-top: 26px; }
+label.c { display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: .92rem; }
+label.c input { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; padding: 0; }
+.selgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; }
+.selcols { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 20px; align-items: start; }
+.selcats { display: grid; grid-template-columns: 1fr; gap: 4px; margin: 4px 0 6px 28px; }
 ul.plain { margin: 0; padding-left: 18px; } ul.plain li { margin: 4px 0; text-align: justify; hyphens: auto; }
 </style>
 </head>
@@ -200,11 +205,12 @@ async function webDownload(filename, data, note) {
   note(`„${filename}“ ist fertig: unten auf „Teilen / Sichern“ tippen.`);
 }
 
+
 </script>
 <script>
 (() => {
 "use strict";
-const APP_VERSION = "web-v4";
+const APP_VERSION = "web-v5";
 const KEY = "haushaltsbuch.v1", UNDO = "haushaltsbuch.rueckgaengig";
 const MON = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"], MS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const KINDS = { in: "Einnahmen", fix: "Feste Ausgaben", var: "Laufende Ausgaben", save: "Rücklagen" };
@@ -241,7 +247,7 @@ function toast(msg) { const t = document.getElementById("toast"); t.textContent 
 function emptyDb() {
   const cats = []; let n = 0;
   for (const [kind, groups] of Object.entries(DEF)) for (const [group, names] of Object.entries(groups)) for (const name of names) cats.push({ id: "k" + ++n, kind, group, name, budget: null });
-  return { v: 3, cats, recs: [], tx: [], meta: { lastBackup: null, dirtySince: null } };
+  return { v: 4, cats, recs: [], tx: [], reports: [], rprefs: { order: [], hidden: [] }, meta: { lastBackup: null, dirtySince: null } };
 }
 let db;
 function load() {
@@ -256,6 +262,7 @@ function migrate() {
     db.v = 2; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
   }
   if (db.v < 3) { db.v = 3; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
+  if (db.v < 4) { db.reports = db.reports || []; db.rprefs = db.rprefs || { order: [], hidden: [] }; db.v = 4; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
 }
 function ownCat(name, kind) {
   name = String(name || "").trim(); if (!name) return null;
@@ -307,7 +314,7 @@ const offer = (name, data) => webDownload(name, data, toast);
 
 /* ---------- Zustand, Bausteine ---------- */
 const st = { tab: "monat", form: null, month: today().slice(0, 7), year: today().slice(0, 4), q: { type: "out", catId: "", amount: "", date: today(), note: "", pot: "", potAmt: "" }, openPot: null, lastCat: {}, open: null, s: { from: today().slice(0, 4) + "-01-01", to: today(), cat: "", text: "" }, confirm: null, recKind: "fix" };
-const TABS = [["monat", "Monat"], ["auswertung", "Auswertung"], ["ruecklagen", "Rücklagen"], ["jahr", "Jahr"], ["suche", "Suche"], ["posten", "Feste Posten"], ["kategorien", "Kategorien"], ["hinweise", "Hinweise"]];
+const TABS = [["monat", "Monat"], ["auswertung", "Auswertungen"], ["ruecklagen", "Rücklagen"], ["jahr", "Jahr"], ["suche", "Suche"], ["posten", "Feste Posten"], ["kategorien", "Kategorien"], ["hinweise", "Hinweise"]];
 const inp = (p, v, o = {}) => `<input data-p="${p}" ${o.t ? `data-t="${o.t}"` : ""} ${o.t === "n" ? 'inputmode="decimal"' : ""} type="${o.type || "text"}" value="${esc(o.t === "n" ? fN(v) : v ?? "")}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ""} ${o.al ? `aria-label="${esc(o.al)}"` : ""}>`;
 const fld = (label, html, c = "") => `<label class="f ${c}">${label}${html}</label>`;
 function catOptions(kinds, v, blank, own) {
@@ -495,6 +502,7 @@ function viewHinweise() {
       <li><b>Schnell buchen:</b> Alles andere trägst du auf der Seite „Monat“ ein: Betrag, Kategorie, Buchen.</li>
       <li><b>Einzelnen Termin ändern:</b> Einen festen Posten in der Monatsliste antippen, dann den Betrag nur für diesen Termin ändern oder ihn ausfallen lassen.</li>
       <li><b>Rücklagen:</b> Sparen zählt nicht als Ausgabe. Jede Rücklage ist ein Topf mit Stand, zu sehen unter „Rücklagen“. Bezahlst du etwas aus einem Topf, etwa die Inspektion aus der „Rücklage Auto“, wählst du bei der Ausgabe „Aus Rücklage bezahlen“. Die Ausgabe zählt dann in ihrer Kategorie, das „Übrig“ des Monats bleibt aber unberührt, und der Topf sinkt.</li>
+      <li><b>Auswertungen:</b> Oben stehen fertige Standardauswertungen, ein Tipp genügt. Zeitraum und Auswahl lassen sich danach frei ändern: Arten, Obergruppen, einzelne Kategorien und ein Suchwort. Was du öfter brauchst, speicherst du mit „Als eigene Auswertung speichern“. Unter „Liste anpassen“ blendest du Auswertungen aus oder änderst die Reihenfolge. PDF und Excel enthalten genau die angezeigte Auswertung mit Grafiken.</li>
       <li><b>Budget:</b> Unter „Kategorien“ kannst du je Kategorie ein Monatsbudget hinterlegen. Die Auswertung zeigt dazu eine Ampel: grün, ab 80 Prozent gelb, ab 100 Prozent rot.</li>
       <li><b>Zahlen:</b> Gezählt wird, was bis heute fällig war. Was im laufenden Monat noch kommt, steht unter „Noch fällig“.</li></ul></div></div>`;
 }
@@ -510,6 +518,7 @@ async function pdfTable(title, sub, blocks) {
   const need = (h) => { if (y + h > H - 16) { page = doc.addPage([W * MM, H * MM]); y = 20; return true; } return false; };
   txt(title, LM, 18, FB); y += 6; txt(sub, LM, 9, F); y += 9;
   for (const b of blocks) {
+    if (b.chart) { const hmm = (b.chart.h + 4) * (CW / CW_); need(hmm + 14); txt(b.title, LM, 12, FB); y += 6; drawPrims(L, page, F, FB, b.chart, LM, y, CW, H); y += hmm + 8; continue; }
     need(22); txt(b.title, LM, 12, FB); y += 6;
     const ws = b.widths.map((w) => w * CW), xs = []; let x = LM; ws.forEach((w) => { xs.push(x); x += w; });
     const head = () => { b.cols.forEach((c, i) => txt(c, b.right[i] ? xs[i] + ws[i] - 1 : xs[i], 8, FB, b.right[i])); y += 1.6; line(0.5); y += 4.4; };
@@ -544,7 +553,7 @@ async function doExport(scope, fmt) {
 
 /* ---------- Zeichnen ---------- */
 function render() {
-  const v = st.form ? ({ tx: formTx, rec: formRec, occ: formOcc, cat: formCat }[st.form.type])() : ({ monat: viewMonat, auswertung: viewAuswertung, ruecklagen: viewRuecklagen, jahr: viewJahr, suche: viewSuche, posten: viewPosten, kategorien: viewKategorien, hinweise: viewHinweise }[st.tab])();
+  const v = st.form ? ({ tx: formTx, rec: formRec, occ: formOcc, cat: formCat }[st.form.type])() : ({ monat: viewMonat, auswertung: viewAuswertungen, ruecklagen: viewRuecklagen, jahr: viewJahr, suche: viewSuche, posten: viewPosten, kategorien: viewKategorien, hinweise: viewHinweise }[st.tab])();
   document.getElementById("app").innerHTML = `<div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${st.tab === k}" data-act="tab" data-tab="${k}">${l}</button>`).join("")}</div>${v}`;
   document.getElementById("ver").textContent = "Haushaltsbuch " + APP_VERSION;
 }
@@ -587,10 +596,426 @@ const ACT = {
   async backup() { db.meta.lastBackup = today(); db.meta.dirtySince = null; save(true); await offer(`Haushaltsbuch_Sicherung_${today()}.json`, JSON.stringify({ app: "Haushaltsbuch", version: APP_VERSION, created: new Date().toISOString(), db })); render(); },
   undo() { try { const u = JSON.parse(localStorage.getItem(UNDO)); if (u && Array.isArray(u.tx)) { localStorage.setItem(KEY, JSON.stringify(u)); localStorage.removeItem(UNDO); load(); render(); toast("Vorheriger Stand wiederhergestellt"); } } catch { toast("Rückgängig nicht möglich."); } },
 };
+/* ---------- Reiter: Auswertungen ---------- */
+/* Standardauswertungen: fest, ausblendbar und verschiebbar; eigene Auswertungen speichert der Nutzer dazu */
+const PRESETS = [
+  { id: "p1", name: "Dieser Monat", period: "month", off: 0, sel: {} },
+  { id: "p2", name: "Letzter Monat", period: "month", off: -1, sel: {} },
+  { id: "p3", name: "Dieses Jahr", period: "year", off: 0, sel: {} },
+  { id: "p4", name: "Letztes Jahr", period: "year", off: -1, sel: {} },
+  { id: "p5", name: "Letzte 12 Monate", period: "12m", off: 0, sel: {} },
+  { id: "p6", name: "Feste Kosten im Jahr", period: "year", off: 0, sel: { kinds: ["fix"] } },
+  { id: "p7", name: "Laufende Ausgaben im Jahr", period: "year", off: 0, sel: { kinds: ["var"] } },
+  { id: "p8", name: "Budget diesen Monat", period: "month", off: 0, sel: { budget: true } },
+  { id: "p9", name: "Auto im Jahr", period: "year", off: 0, sel: { groups: ["fix|Auto"], catNames: ["Kfz-Steuer", "Kfz-Versicherung", "Leasing", "Autokredit", "Tanken", "Auto-Werkstatt", "Auto-Wäsche", "Parken"] } },
+  { id: "p10", name: "Freizeit und Restaurant im Jahr", period: "year", off: 0, sel: { groups: ["var|Freizeit"] } },
+  { id: "p11", name: "Rücklagen im Jahr", period: "year", off: 0, sel: { kinds: ["save"] } },
+];
+const PERIODS = [["month", "Monat"], ["quarter", "Quartal"], ["year", "Jahr"], ["12m", "12 Monate"], ["custom", "Frei"]];
+const STEP = { month: 1, quarter: 3, year: 12, "12m": 1 };
+const PAL = ["#1b5e3a", "#1d4e89", "#c98a0b", "#b3261e", "#6b4c9a", "#2a9d8f", "#d9741a", "#8a6d3b"], REST = "#9aa39c";
+const fE0 = (n) => Math.round(n).toLocaleString("de-DE") + " €";
+const pct = (a, b) => (b ? ((a / b) * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " %" : "–");
+const emptySel = () => ({ kinds: [], groups: [], cats: [], text: "", budget: false });
+
+function reportList() {
+  const own = (db.reports || []).map((r) => ({ ...r, own: true }));
+  const all = [...PRESETS, ...own], order = db.rprefs?.order || [];
+  return all.sort((a, b) => { const i = order.indexOf(a.id), j = order.indexOf(b.id); return (i < 0 ? 999 + all.indexOf(a) : i) - (j < 0 ? 999 + all.indexOf(b) : j); });
+}
+const reportHidden = (id) => (db.rprefs?.hidden || []).includes(id);
+function anchorFor(period, off) {
+  const cur = today().slice(0, 7), y = +cur.slice(0, 4);
+  if (period === "year") return `${y + off}-01`;
+  if (period === "quarter") { const q = Math.floor((+cur.slice(5) - 1) / 3) * 3; return mAdd(`${y}-${String(q + 1).padStart(2, "0")}`, off * 3); }
+  return mAdd(cur, off);
+}
+function applyReport(r) {
+  const s = r.sel || {}, sel = emptySel();
+  sel.kinds = [...(s.kinds || [])]; sel.groups = [...(s.groups || [])]; sel.cats = [...(s.cats || [])]; sel.text = s.text || ""; sel.budget = !!s.budget;
+  for (const n of s.catNames || []) for (const c of db.cats) if (c.name === n && !sel.cats.includes(c.id)) sel.cats.push(c.id);
+  sel.cats = sel.cats.filter((id) => cat(id));
+  Object.assign(st.a, { rid: r.id, dirty: false, period: r.period, anchor: r.period === "custom" ? null : anchorFor(r.period, r.off || 0), from: r.from || st.a.from, to: r.to || st.a.to, sel, openCat: null, showTx: false });
+}
+function aRange(a = st.a) {
+  if (a.period === "custom") { const f = a.from || today().slice(0, 8) + "01", t = a.to && a.to >= f ? a.to : f; const ms = []; for (let m = f.slice(0, 7); m <= t.slice(0, 7); m = mAdd(m, 1)) ms.push(m); return { from: f, to: t, months: ms, label: `${fDate(f)} – ${fDate(t)}` }; }
+  const an = a.anchor || today().slice(0, 7);
+  let first = an, n = 1, label = mName(an);
+  if (a.period === "quarter") { n = 3; label = `${Math.floor((+an.slice(5) - 1) / 3) + 1}. Quartal ${an.slice(0, 4)}`; }
+  if (a.period === "year") { first = an.slice(0, 4) + "-01"; n = 12; label = "Jahr " + an.slice(0, 4); }
+  if (a.period === "12m") { first = mAdd(an, -11); n = 12; label = `${MS[+first.slice(5) - 1]} ${first.slice(0, 4)} – ${MS[+an.slice(5) - 1]} ${an.slice(0, 4)}`; }
+  const months = Array.from({ length: n }, (_, i) => mAdd(first, i));
+  return { from: months[0] + "-01", to: mEnd(months[n - 1]), months, label };
+}
+const shiftDate = (d, months) => { const x = pd(d), y = new Date(x.getFullYear(), x.getMonth() + months, 1), last = new Date(y.getFullYear(), y.getMonth() + 1, 0).getDate(); return iso(new Date(y.getFullYear(), y.getMonth(), Math.min(x.getDate(), last))); };
+const addD = (d, n) => { const x = pd(d); x.setDate(x.getDate() + n); return iso(x); };
+const daysBetween = (a, b) => Math.round((pd(b) - pd(a)) / 864e5);
+/* Vergleichszeiträume; im laufenden Zeitraum nur bis zum gleichen Tag, damit halbe Monate nicht gegen volle verglichen werden */
+function compareRanges(r, a = st.a) {
+  const t = today(), cut = r.from <= t && r.to > t ? daysBetween(r.from, t) : null;
+  const mk = (from, to) => ({ from, to: cut == null ? to : (addD(from, cut) < to ? addD(from, cut) : to) });
+  let prev;
+  if (a.period === "custom") { const len = daysBetween(r.from, r.to) + 1; prev = mk(addD(r.from, -len), addD(r.from, -1)); }
+  else { const k = a.period === "12m" ? 12 : STEP[a.period]; prev = mk(mAdd(r.months[0], -k) + "-01", mEnd(mAdd(r.months[r.months.length - 1], -k))); }
+  const yr = a.period === "custom" ? mk(shiftDate(r.from, -12), shiftDate(r.to, -12)) : mk(mAdd(r.months[0], -12) + "-01", mEnd(mAdd(r.months[r.months.length - 1], -12)));
+  const same = prev.from === yr.from && prev.to === yr.to;
+  return { prev, yr, same, cut: cut != null };
+}
+function selKinds(sel) {
+  const ks = new Set(sel.kinds);
+  for (const g of sel.groups) ks.add(g.split("|")[0]);
+  for (const id of sel.cats) { const c = cat(id); if (c) ks.add(c.kind); }
+  if (sel.budget) { ks.add("fix"); ks.add("var"); }
+  return ks;
+}
+function mainKindOf(sel) {
+  const ks = selKinds(sel);
+  if (!ks.size) return "all";
+  if ([...ks].every((k) => k === "fix" || k === "var")) return "out";
+  if (ks.size === 1) return [...ks][0];
+  return "all";
+}
+function matcher(sel) {
+  const any = sel.kinds.length || sel.groups.length || sel.cats.length || sel.budget, txt = (sel.text || "").trim().toLowerCase();
+  return (e) => {
+    const c = cat(e.catId); if (!c) return false;
+    if (any && !(sel.kinds.includes(c.kind) || sel.groups.includes(c.kind + "|" + c.group) || sel.cats.includes(c.id) || (sel.budget && c.budget > 0 && (c.kind === "fix" || c.kind === "var")))) return false;
+    if (txt && !(e.note + " " + c.name).toLowerCase().includes(txt)) return false;
+    return true;
+  };
+}
+const isOut = (e) => e.kind === "fix" || e.kind === "var";
+const valOf = (mk) => (e) => (mk === "out" || mk === "all" ? (isOut(e) ? e.amount : 0) : e.kind === mk ? e.amount : 0);
+const MKL = { all: "Ausgaben", out: "Ausgaben", in: "Einnahmen", save: "Eingezahlt" };
+function selDesc(sel) {
+  const p = [];
+  for (const k of sel.kinds) p.push(KINDS[k]);
+  for (const g of sel.groups) p.push(g.split("|")[1]);
+  const cs = sel.cats.map(catName); p.push(...cs.slice(0, 6)); if (cs.length > 6) p.push(`und ${cs.length - 6} weitere`);
+  if (sel.budget) p.push("Kategorien mit Budget");
+  let s = p.length ? p.join(", ") : "Alles";
+  if ((sel.text || "").trim()) s += ` · Text „${sel.text.trim()}“`;
+  return s;
+}
+function potRange(id, from, to) {
+  const c = cat(id), x = { id, name: c.name, start: c.opening || 0, inn: 0, paid: 0, back: 0 };
+  for (const e of potMoves(id)) { const v = e.kind === "save" ? e.amount : e.kind === "back" ? -e.amount : -e.fromPot; if (e.date < from) x.start += v; else if (e.date <= to) { if (e.kind === "save") x.inn += e.amount; else if (e.kind === "back") x.back += e.amount; else x.paid += e.fromPot; } }
+  x.end = x.start + x.inn - x.paid - x.back; return x;
+}
+function monthsElapsed(r) { const t = today(); if (r.from > t) return 0; const end = r.to < t ? r.to : t; return Math.max(1, (+end.slice(0, 4) - +r.from.slice(0, 4)) * 12 + +end.slice(5, 7) - +r.from.slice(5, 7) + 1); }
+
+/* Berechnet alles, was Bildschirm, PDF und Excel brauchen */
+function computeA() {
+  const a = st.a, r = aRange(a), m = matcher(a.sel), mk = mainKindOf(a.sel), val = valOf(mk);
+  const list = booked(r.from, r.to).filter(m), cr = compareRanges(r), pList = booked(cr.prev.from, cr.prev.to).filter(m), yList = booked(cr.yr.from, cr.yr.to).filter(m);
+  const sum = (l) => l.reduce((x, e) => x + val(e), 0), s = sums(list), main = sum(list), em = monthsElapsed(r);
+  const chartMonths = r.months.length >= 2 ? r.months : Array.from({ length: 12 }, (_, i) => mAdd(r.months[0], i - 11));
+  const monthly = chartMonths.map((ym) => { const l = ym + "-01" > today() ? [] : booked(ym + "-01", mEnd(ym)).filter(m); return { ym, l, s: sums(l), main: sum(l) }; });
+  const allOut = sums(booked(r.from, r.to));
+  const res = { a, r, mk, val, list, s, main, cr, prevMain: sum(pList), yrMain: sum(yList), sp: sums(pList), sy: sums(yList), em, chartMonths, monthly, allOut, yList };
+  res.count = list.filter((e) => val(e) > 0 || (mk === "all" && e.kind === "in")).length;
+  /* Hochrechnung bis Jahresende im laufenden Jahr */
+  const t = today(), y = t.slice(0, 4);
+  if (a.period === "year" && r.from.slice(0, 4) === y) {
+    const fut = entries(addD(t, 1), y + "-12-31").filter((e) => e.rec && m(e)), varSum = list.filter((e) => !e.rec).reduce((x, e) => x + val(e), 0);
+    const el = daysBetween(y + "-01-01", t) + 1, rem = daysBetween(t, y + "-12-31");
+    res.proj = main + fut.reduce((x, e) => x + val(e), 0) + (varSum / el) * rem;
+    if (mk === "all") { const fs = sums(fut), vs = sums(list.filter((e) => !e.rec)); res.projAll = { in: s.in + fs.in + (vs.in / el) * rem, out: s.out + fs.out + (vs.out / el) * rem }; }
+  }
+  /* Ringdiagramm: Obergruppen, bei nur einer Obergruppe deren Kategorien */
+  const pieKinds = mk === "all" || mk === "out" ? ["fix", "var"] : [mk];
+  const pe = list.filter((e) => pieKinds.includes(e.kind));
+  const groups = new Map(); for (const e of pe) { const c = cat(e.catId), k = c.kind + "|" + c.group; groups.set(k, (groups.get(k) || 0) + e.amount); }
+  if (groups.size > 1) res.pie = { by: "Obergruppen", items: [...groups].map(([k, v]) => ({ key: "g:" + k, name: k.split("|")[1], v })) };
+  else { const cs = new Map(); for (const e of pe) cs.set(e.catId, (cs.get(e.catId) || 0) + e.amount); if (cs.size > 1) res.pie = { by: "Kategorien", items: [...cs].map(([k, v]) => ({ key: "c:" + k, name: catName(k), v })) }; }
+  if (res.pie) { res.pie.items.sort((p, q) => q.v - p.v); if (res.pie.items.length > 8) { const rest = res.pie.items.slice(7); res.pie.items = [...res.pie.items.slice(0, 7), { key: "", name: `Übrige (${rest.length})`, v: rest.reduce((x, i) => x + i.v, 0) }]; } res.pie.total = res.pie.items.reduce((x, i) => x + i.v, 0); }
+  /* Säulen je Monat */
+  if (mk === "all") res.cols = { title: "Ausgaben je Monat", series: [{ name: "Feste Ausgaben", vals: monthly.map((x) => x.s.fix) }, { name: "Laufende Ausgaben", vals: monthly.map((x) => x.s.var) }] };
+  else {
+    const tot = new Map(); for (const x of monthly) for (const e of x.l) { const v = val(e); if (v) tot.set(e.catId, (tot.get(e.catId) || 0) + v); }
+    const top = [...tot].sort((p, q) => q[1] - p[1]).slice(0, 5).map(([id]) => id);
+    const series = top.map((id) => ({ name: catName(id), vals: monthly.map((x) => x.l.filter((e) => e.catId === id).reduce((s2, e) => s2 + val(e), 0)) }));
+    if (tot.size > top.length) series.push({ name: "Übrige", rest: true, vals: monthly.map((x) => x.l.filter((e) => !top.includes(e.catId)).reduce((s2, e) => s2 + val(e), 0)) });
+    res.cols = { title: `${MKL[mk]} je Monat`, series };
+  }
+  if (mk === "all") res.lines = { title: "Einnahmen, Ausgaben und Übrig je Monat", series: [{ name: "Einnahmen", color: "#2f7d4a", vals: monthly.map((x) => x.s.in) }, { name: "Ausgaben", color: "#b3261e", vals: monthly.map((x) => x.s.out) }, { name: "Übrig", color: "#1d4e89", vals: monthly.map((x) => x.s.rest) }] };
+  /* Budget für den Zeitraum hochgerechnet */
+  if (mk === "all" || mk === "out") {
+    const nM = r.months.length, bcats = db.cats.filter((c) => c.budget > 0 && (c.kind === "fix" || c.kind === "var") && (mk === "all" || m({ catId: c.id, note: "" }) || a.sel.budget));
+    res.budget = bcats.map((c) => ({ name: c.name, spent: list.filter((e) => e.catId === c.id && isOut(e)).reduce((x, e) => x + e.amount, 0), budget: c.budget * nM })).filter((b) => b.budget > 0);
+    res.budgetMonths = nM;
+  }
+  /* Rücklagen */
+  if (mk === "all" || mk === "save") {
+    const ids = mk === "save" && (a.sel.cats.length || a.sel.groups.length) ? pots().filter((c) => m({ catId: c.id, note: "" })).map((c) => c.id) : pots().map((c) => c.id);
+    res.pots = ids.map((id) => potRange(id, r.from, r.to)).filter((x) => x.start || x.inn || x.paid || x.back);
+    if (res.pots.length) res.potLine = { title: "Bestand der Rücklagen am Monatsende", series: [{ name: "Rücklagen gesamt", color: "#1d4e89", vals: chartMonths.map((ym) => (ym + "-01" > today() ? null : ids.reduce((x, id) => { const p = potRange(id, "0000-01-01", mEnd(ym) < today() ? mEnd(ym) : today()); return x + p.end; }, 0))) }] };
+  }
+  /* Kategorien mit Vorjahr */
+  const kinds = mk === "all" ? ["in", "fix", "var", "save"] : mk === "out" ? ["fix", "var"] : [mk];
+  res.catTable = kinds.map((k) => {
+    const cur = new Map(), prv = new Map();
+    for (const e of list) if (e.kind === k) cur.set(e.catId, (cur.get(e.catId) || 0) + e.amount);
+    for (const e of yList) if (e.kind === k) prv.set(e.catId, (prv.get(e.catId) || 0) + e.amount);
+    const ids = [...new Set([...cur.keys(), ...prv.keys()])].sort((p, q) => (cur.get(q) || 0) - (cur.get(p) || 0));
+    const total = [...cur.values()].reduce((x, v) => x + v, 0);
+    return { kind: k, total, prevTotal: [...prv.values()].reduce((x, v) => x + v, 0), rows: ids.map((id) => ({ id, name: catName(id), group: cat(id)?.group || "", v: cur.get(id) || 0, p: prv.get(id) || 0 })) };
+  }).filter((t) => t.rows.length);
+  res.top = list.filter((e) => val(e) > 0).sort((p, q) => val(q) - val(p)).slice(0, 10);
+  return res;
+}
+
+/* ---------- Grafiken: einfache Bausteine, die als SVG und im PDF gezeichnet werden ---------- */
+let CW_ = 640; /* Zeichenbreite: 640 auf dem iPad und im PDF, 380 auf dem iPhone, damit die Schrift lesbar bleibt */
+function niceMax(v) { if (v <= 0) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; }
+function monthLabels(months) { const multi = new Set(months.map((m) => m.slice(0, 4))).size > 1; const every = Math.ceil(months.length / (CW_ < 500 ? (multi ? 6 : 12) : 12)); return months.map((m, i) => (i % every ? "" : MS[+m.slice(5) - 1] + (multi ? " " + m.slice(2, 4) : ""))); }
+function legendPrims(items, y) { const p = []; let x = 0; for (const it of items) { const w = 22 + it.name.length * 6.6; if (x + w > CW_) { x = 0; y += 18; } if (it.dash) p.push({ t: "line", x1: x, y1: y - 4, x2: x + 12, y2: y - 4, c: "#161d18", sw: 1.4, dash: true }); else p.push({ t: "rect", x, y: y - 9, w: 11, h: 11, c: it.color }); p.push({ t: "text", x: x + 16, y, s: it.name, size: 11, col: "fg" }); x += w + 8; } return { p, y }; }
+function donutPrims(pie) {
+  const narrow = CW_ < 500, cx = narrow ? CW_ / 2 : 110, cy = 110, R = 100, r0 = 58, p = []; let a0 = -Math.PI / 2;
+  const pt = (rr, a) => `${(cx + rr * Math.cos(a)).toFixed(2)} ${(cy + rr * Math.sin(a)).toFixed(2)}`;
+  pie.items.forEach((it, i) => {
+    it.color = it.key ? PAL[i % PAL.length] : REST;
+    const frac = pie.total ? it.v / pie.total : 0; if (frac <= 0) return;
+    const parts = frac > 0.999 ? [[a0, a0 + Math.PI], [a0 + Math.PI, a0 + 2 * Math.PI - 1e-4]] : [[a0, a0 + frac * 2 * Math.PI]];
+    for (const [s, e] of parts) { const large = e - s > Math.PI ? 1 : 0; p.push({ t: "path", d: `M ${pt(R, s)} A ${R} ${R} 0 ${large} 1 ${pt(R, e)} L ${pt(r0, e)} A ${r0} ${r0} 0 ${large} 0 ${pt(r0, s)} Z`, c: it.color, act: it.key ? "a-drill" : null, k: it.key }); }
+    a0 += frac * 2 * Math.PI;
+  });
+  p.push({ t: "text", x: cx, y: cy - 2, s: fE0(pie.total), size: 14, col: "fg", anchor: "middle", bold: true }, { t: "text", x: cx, y: cy + 15, s: "gesamt", size: 11, col: "muted", anchor: "middle" });
+  const lx = narrow ? 0 : 250, ly = narrow ? 248 : 22;
+  pie.items.forEach((it, i) => { const y = ly + i * 25; p.push({ t: "rect", x: lx, y: y - 10, w: 12, h: 12, c: it.color, act: it.key ? "a-drill" : null, k: it.key }, { t: "text", x: lx + 20, y, s: it.name, size: 12.5, col: "fg", act: it.key ? "a-drill" : null, k: it.key }, { t: "text", x: CW_ - 64, y, s: fE0(it.v), size: 12.5, col: "fg", anchor: "end" }, { t: "text", x: CW_, y, s: pct(it.v, pie.total), size: 12, col: "muted", anchor: "end" }); });
+  return { p, h: narrow ? ly + pie.items.length * 25 - 8 : Math.max(224, 22 + pie.items.length * 25) };
+}
+function axisPrims(min, max, L, T, PW, PH) {
+  const p = [], ticks = 4;
+  for (let i = 0; i <= ticks; i++) { const v = min + ((max - min) * i) / ticks, y = T + PH - (PH * i) / ticks; p.push({ t: "line", x1: L, y1: y, x2: L + PW, y2: y, c: "grid", sw: v === 0 && min < 0 ? 1.4 : 0.8 }, { t: "text", x: L - 6, y: y + 4, s: fE0(v), size: 10.5, col: "muted", anchor: "end" }); }
+  return p;
+}
+function columnsPrims(ch, months) {
+  const L = CW_ < 500 ? 58 : 70, T = 10, PW = CW_ - L - 4, PH = 180, n = months.length, tot = months.map((_, i) => ch.series.reduce((x, s) => x + (s.vals[i] || 0), 0));
+  const max = niceMax(Math.max(...tot, 0)), p = axisPrims(0, max, L, T, PW, PH), bw = (PW / n) * 0.66, labels = monthLabels(months);
+  ch.series.forEach((s, i) => (s.color = s.rest ? REST : PAL[i % PAL.length]));
+  months.forEach((m, i) => { let y = T + PH; const x = L + (PW / n) * i + (PW / n - bw) / 2; for (const s of ch.series) { const v = s.vals[i] || 0; if (v <= 0) continue; const h = (v / max) * PH; y -= h; p.push({ t: "rect", x, y, w: bw, h, c: s.color }); } if (labels[i]) p.push({ t: "text", x: x + bw / 2, y: T + PH + 16, s: labels[i], size: 10.5, col: "muted", anchor: "middle" }); });
+  const done = tot.filter((_, i) => months[i] + "-01" <= today()), avg = done.length ? done.reduce((x, v) => x + v, 0) / done.length : 0;
+  if (avg > 0) { const y = T + PH - (avg / max) * PH; p.push({ t: "line", x1: L, y1: y, x2: L + PW, y2: y, c: "#161d18", sw: 1.2, dash: true }); }
+  const lg = legendPrims([...ch.series.map((s) => ({ name: s.name, color: s.color })), ...(avg > 0 ? [{ name: "Ø " + fE0(avg) + " je Monat", dash: true }] : [])], T + PH + 40); p.push(...lg.p);
+  return { p, h: lg.y + 8 };
+}
+function linesPrims(ch, months) {
+  const L = CW_ < 500 ? 58 : 70, T = 10, PW = CW_ - L - 4, PH = 180, n = months.length, vals = ch.series.flatMap((s) => s.vals.filter((v) => v != null));
+  const lo = Math.min(0, ...vals), hiRaw = Math.max(0, ...vals), hi = niceMax(hiRaw), min = lo < 0 ? -niceMax(-lo) : 0;
+  const p = axisPrims(min, hi, L, T, PW, PH), X = (i) => L + (PW / n) * (i + 0.5), Y = (v) => T + PH - ((v - min) / (hi - min)) * PH, labels = monthLabels(months);
+  for (const s of ch.series) { const pts = s.vals.map((v, i) => (v == null ? null : [X(i), Y(v)])).filter(Boolean); if (pts.length > 1) p.push({ t: "path", d: "M " + pts.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join(" L "), stroke: s.color, sw: 2.2 }); for (const q of pts) p.push({ t: "circ", x: q[0], y: q[1], r: 3, c: s.color }); }
+  months.forEach((m, i) => labels[i] && p.push({ t: "text", x: X(i), y: T + PH + 16, s: labels[i], size: 10.5, col: "muted", anchor: "middle" }));
+  const lg = legendPrims(ch.series.map((s) => ({ name: s.name, color: s.color })), T + PH + 40); p.push(...lg.p);
+  return { p, h: lg.y + 8 };
+}
+function budgetPrims(rows) {
+  const p = [], max = Math.max(...rows.map((b) => Math.max(b.spent, b.budget)));
+  rows.forEach((b, i) => {
+    const y = 4 + i * 56, use = b.spent / b.budget, c = use >= 1 ? "#b3261e" : use >= 0.8 ? "#c98a0b" : "#2f7d4a";
+    p.push({ t: "text", x: 0, y: y + 12, s: b.name, size: 12.5, col: "fg", bold: true }, { t: "text", x: CW_, y: y + 12, s: `${fE0(b.spent)} von ${fE0(b.budget)}`, size: 12, col: "fg", anchor: "end" }, { t: "rect", x: 0, y: y + 19, w: CW_, h: 13, c: "track" }, { t: "rect", x: 0, y: y + 19, w: Math.min(1, use) * CW_, h: 13, c }, { t: "text", x: 0, y: y + 46, s: use >= 1 ? `überschritten um ${fE0(b.spent - b.budget)}` : `noch ${fE0(b.budget - b.spent)}, ${pct(b.spent, b.budget)} verbraucht`, size: 11, col: "muted" });
+  });
+  return { p, h: rows.length * 56, max };
+}
+const COLMAP = { fg: "var(--fg)", muted: "var(--muted)", grid: "var(--line)", track: "var(--sunk)" };
+function toSvg(ch, label) {
+  const col = (c) => COLMAP[c] || c;
+  const body = ch.p.map((q) => {
+    const act = q.act ? ` data-act="${q.act}" data-k="${esc(q.k)}" style="cursor:pointer"` : "";
+    if (q.t === "rect") return `<rect x="${q.x.toFixed(1)}" y="${q.y.toFixed(1)}" width="${Math.max(0, q.w).toFixed(1)}" height="${Math.max(0, q.h).toFixed(1)}" rx="${q.c === "track" || q.h < 13 ? 3 : 1}" fill="${col(q.c)}"${act}/>`;
+    if (q.t === "path") return q.stroke ? `<path d="${q.d}" fill="none" stroke="${col(q.stroke)}" stroke-width="${q.sw}" stroke-linejoin="round"/>` : `<path d="${q.d}" fill="${col(q.c)}" stroke="var(--surface)" stroke-width="1.5"${act}/>`;
+    if (q.t === "line") return `<line x1="${q.x1.toFixed(1)}" y1="${q.y1.toFixed(1)}" x2="${q.x2.toFixed(1)}" y2="${q.y2.toFixed(1)}" stroke="${q.c === "#161d18" ? "var(--fg)" : col(q.c)}" stroke-width="${q.sw}"${q.dash ? ' stroke-dasharray="6 4"' : ""}/>`;
+    if (q.t === "circ") return `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${q.r}" fill="${col(q.c)}"/>`;
+    return `<text x="${q.x.toFixed(1)}" y="${q.y.toFixed(1)}" font-size="${q.size}" fill="${col(q.col)}" ${q.anchor ? `text-anchor="${q.anchor}"` : ""} ${q.bold ? 'font-weight="700"' : ""}${act || ' pointer-events="none"'}>${esc(q.s)}</text>`;
+  }).join("");
+  return `<svg viewBox="0 -4 ${CW_} ${ch.h + 4}" style="width:100%;height:auto;font-family:var(--body)" role="img" aria-label="${esc(label)}">${body}</svg>`;
+}
+/* Zeichnet dieselben Bausteine ins PDF; x0/y0 in mm (oben links), Breite in mm */
+function drawPrims(L, page, F, FB, ch, x0, y0, wmm, H) {
+  const MM = 72 / 25.4, k = (wmm * MM) / CW_, X = (x) => x0 * MM + x * k, Y = (y) => (H - y0) * MM - y * k;
+  const hex = (c) => { const m = { fg: "#161d18", muted: "#5b685f", grid: "#d2d9cf", track: "#e5e9e3" }[c] || c; const n = parseInt(m.slice(1), 16); return L.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
+  const safe = (s, f) => [...String(s ?? "").replace(/−/g, "-")].filter((c) => { try { f.widthOfTextAtSize(c, 1); return true; } catch { return false; } }).join("");
+  for (const q of ch.p) {
+    if (q.t === "rect") { if (q.w > 0 && q.h > 0) page.drawRectangle({ x: X(q.x), y: Y(q.y + q.h), width: q.w * k, height: q.h * k, color: hex(q.c) }); }
+    else if (q.t === "path") { if (q.stroke) page.drawSvgPath(q.d, { x: X(0), y: Y(0), scale: k, borderColor: hex(q.stroke), borderWidth: q.sw }); else page.drawSvgPath(q.d, { x: X(0), y: Y(0), scale: k, color: hex(q.c), borderColor: L.rgb(1, 1, 1), borderWidth: 1 }); }
+    else if (q.t === "line") page.drawLine({ start: { x: X(q.x1), y: Y(q.y1) }, end: { x: X(q.x2), y: Y(q.y2) }, thickness: q.sw * k, color: hex(q.c), dashArray: q.dash ? [4, 3] : undefined });
+    else if (q.t === "circ") page.drawCircle({ x: X(q.x), y: Y(q.y), size: q.r * k, color: hex(q.c) });
+    else { const f = q.bold ? FB : F, s = safe(q.s, f), z = q.size * k, w = f.widthOfTextAtSize(s, z); page.drawText(s, { x: X(q.x) - (q.anchor === "end" ? w : q.anchor === "middle" ? w / 2 : 0), y: Y(q.y), size: z, font: f, color: hex(q.col) }); }
+  }
+}
+function chartsOf(res) {
+  const out = [];
+  if (res.pie) out.push({ title: `Aufteilung nach ${res.pie.by}`, ch: donutPrims(res.pie), hint: "Antippen grenzt die Auswertung darauf ein." });
+  if (res.cols && res.cols.series.length && res.cols.series.some((s) => s.vals.some((v) => v > 0))) out.push({ title: res.cols.title + (res.r.months.length < 2 ? " (letzte 12 Monate)" : ""), ch: columnsPrims(res.cols, res.chartMonths) });
+  if (res.lines) out.push({ title: res.lines.title + (res.r.months.length < 2 ? " (letzte 12 Monate)" : ""), ch: linesPrims(res.lines, res.chartMonths) });
+  if (res.budget && res.budget.length) out.push({ title: `Budget für ${res.budgetMonths === 1 ? "den Monat" : res.budgetMonths + " Monate"}`, ch: budgetPrims(res.budget) });
+  if (res.potLine) out.push({ title: res.potLine.title + (res.r.months.length < 2 ? " (letzte 12 Monate)" : ""), ch: linesPrims(res.potLine, res.chartMonths) });
+  return out;
+}
+
+/* ---------- Bildschirm ---------- */
+function dHtml(cur, prev, inv) { const d = cur - prev; if (!prev && !cur) return ""; const p = prev ? ` (${d >= 0 ? "+" : "−"}${Math.abs((d / prev) * 100).toLocaleString("de-DE", { maximumFractionDigits: 0 })} %)` : ""; return `<span class="${d === 0 ? "muted" : (d > 0) !== !!inv ? "pos" : "neg"}">${d > 0 ? "+" : d < 0 ? "−" : "±"}${fE(Math.abs(d))}${p}</span>`; }
+function kpiHtml(res) {
+  const { mk, s, main, cr } = res, inv = mk === "out" || mk === "all";
+  const cmpL = cr.same ? "Vorjahr" : "Vorzeitraum", cut = cr.cut ? " bis zum gleichen Tag" : "";
+  const tiles = [];
+  if (mk === "all") {
+    const quote = s.in ? ((s.save - s.pot - s.back) / s.in) * 100 : null;
+    tiles.push(["Feste Ausgaben", fE(s.fix)], ["Laufende Ausgaben", fE(s.var)], ["Anteil fest", s.out ? ((s.fix / s.out) * 100).toFixed(0) + " %" : "–"], ["Sparquote netto", quote == null ? "–" : quote.toFixed(1).replace(".", ",") + " %"]);
+    if (res.projAll) tiles.push(["Hochrechnung Einnahmen", fE(res.projAll.in)], ["Hochrechnung Ausgaben", fE(res.projAll.out)]);
+    return `${kpis(s, res.r.to)}<div class="kpis">${tiles.map(([l, v]) => `<div class="kpi"><span class="eyebrow">${l}</span><b>${v}</b></div>`).join("")}</div>`;
+  }
+  tiles.push([MKL[mk], `<b class="${mk === "in" ? "pos" : mk === "save" ? "sav" : "neg"}">${fE(main)}</b>`], ["Ø je Monat", `<b>${res.em ? fE(main / res.em) : "–"}</b>`], ["Buchungen", `<b>${res.count}</b>`]);
+  if (mk === "out") tiles.push(["Anteil an allen Ausgaben", `<b>${pct(main, res.allOut.out)}</b>`]);
+  if (mk === "in") tiles.push(["Anteil an allen Einnahmen", `<b>${pct(main, res.allOut.in)}</b>`]);
+  tiles.push([cmpL + cut, `<b>${fE(res.prevMain)}</b><span class="small">${dHtml(main, res.prevMain, inv)}</span>`]);
+  if (!cr.same) tiles.push(["Vorjahr" + cut, `<b>${fE(res.yrMain)}</b><span class="small">${dHtml(main, res.yrMain, inv)}</span>`]);
+  if (res.proj != null) tiles.push(["Hochrechnung Jahresende", `<b>${fE(res.proj)}</b>`]);
+  return `<div class="kpis">${tiles.map(([l, v]) => `<div class="kpi"><span class="eyebrow">${l}</span>${v}</div>`).join("")}</div>`;
+}
+function cmpTableHtml(res) {
+  if (res.mk !== "all") return "";
+  const { s, sp, sy, cr } = res, cut = cr.cut ? " (bis zum gleichen Tag)" : "";
+  const dl = (a, b, inv) => { const d = a - b; return `<td class="r ${d === 0 ? "" : (d > 0) !== !!inv ? "pos" : "neg"}">${d > 0 ? "+" : d < 0 ? "−" : ""}${fE(Math.abs(d))}</td>`; };
+  const rows = [["Einnahmen", "in", 0], ["Feste Ausgaben", "fix", 1], ["Laufende Ausgaben", "var", 1], ["In Rücklagen", "save", 0], ["Übrig", "rest", 0]];
+  return `<div class="panel stack"><h3>Vergleich${cut}</h3><div class="tw"><table class="t"><tr><th></th><th class="r">Zeitraum</th><th class="r">${cr.same ? "Vorjahr" : "Vorzeitraum"}</th><th class="r">±</th>${cr.same ? "" : '<th class="r">Vorjahr</th><th class="r">±</th>'}</tr>${rows.map(([l, k, inv]) => `<tr class="${k === "rest" ? "sum" : ""}"><td>${l}</td><td class="r">${fE(s[k])}</td><td class="r">${fE(sp[k])}</td>${dl(s[k], sp[k], inv)}${cr.same ? "" : `<td class="r">${fE(sy[k])}</td>${dl(s[k], sy[k], inv)}`}</tr>`).join("")}</table></div></div>`;
+}
+function catTableHtml(res) {
+  if (!res.catTable.length) return "";
+  const mult = res.catTable.length > 1, em = res.em || 1, inv = (k) => k === "fix" || k === "var";
+  const body = res.catTable.map((t) => `${mult ? `<tr class="kh"><td colspan="6">${KINDS[t.kind]} · ${fE(t.total)}</td></tr>` : ""}${t.rows.map((r) => `<tr data-act="a-cat" data-id="${r.id}" style="cursor:pointer"><td>${esc(r.name)} <span class="muted small">${esc(r.group)}</span></td><td class="r">${fE(r.v)}</td><td class="r">${pct(r.v, t.total)}</td><td class="r">${fE(r.v / em)}</td><td class="r">${r.p ? fE(r.p) : "–"}</td><td class="r">${r.p || r.v ? dHtml(r.v, r.p, inv(t.kind)).replace(/ \(.*\)/, "") : ""}</td></tr>${st.a.openCat === r.id ? `<tr><td colspan="6">${res.list.filter((e) => e.catId === r.id && e.kind === t.kind).map(txRow).join("") || '<span class="muted small">Keine Buchungen im Zeitraum.</span>'}</td></tr>` : ""}`).join("")}`).join("");
+  return `<div class="panel stack"><h3>Kategorien</h3><div class="tw"><table class="t"><tr><th>Kategorie</th><th class="r">Betrag</th><th class="r">Anteil</th><th class="r">Ø je Monat</th><th class="r">Vorjahr</th><th class="r">±</th></tr>${body}</table></div><p class="hint">Eine Zeile antippen zeigt ihre Buchungen. „Vorjahr“ ist der gleiche Zeitraum ein Jahr früher${res.cr.cut ? ", bis zum gleichen Tag" : ""}.</p></div>`;
+}
+function potTableHtml(res) {
+  if (!res.pots || !res.pots.length) return "";
+  const z = (k) => fE(res.pots.reduce((x, p) => x + p[k], 0));
+  return `<div class="panel stack"><h3>Rücklagen im Zeitraum</h3><div class="tw"><table class="t"><tr><th></th><th class="r">Anfang</th><th class="r">Eingezahlt</th><th class="r">Entnommen</th><th class="r">Aufgelöst</th><th class="r">Ende</th></tr>${res.pots.map((x) => `<tr><td>${esc(x.name)}</td><td class="r">${fE(x.start)}</td><td class="r">${fE(x.inn)}</td><td class="r">${fE(x.paid)}</td><td class="r">${fE(x.back)}</td><td class="r ${x.end < 0 ? "neg" : ""}"><b>${fE(x.end)}</b></td></tr>`).join("")}${res.pots.length > 1 ? `<tr class="sum"><td>Summe</td><td class="r">${z("start")}</td><td class="r">${z("inn")}</td><td class="r">${z("paid")}</td><td class="r">${z("back")}</td><td class="r">${z("end")}</td></tr>` : ""}</table></div></div>`;
+}
+function vorschauHtml() {
+  const prev = [1, 2, 3].map((i) => { const m = mAdd(today().slice(0, 7), i), l = entries(m + "-01", mEnd(m)).filter((e) => e.rec), x = sums(l); return `<tr><td>${mName(m)}</td><td class="r">${fE(x.in)}</td><td class="r">${fE(x.fix)}</td><td class="r">${fE(x.save)}</td><td class="r">${fE(x.rest)}</td></tr>`; }).join("");
+  const act = db.recs.filter((r) => !r.end || r.end >= today()), per = (r) => recBase(r, today()) / r.rhythm;
+  const mon = { in: 0, fix: 0, var: 0, save: 0 }; for (const r of act) mon[kindOf(r.catId)] += per(r);
+  const rare = act.filter((r) => r.rhythm > 1 && kindOf(r.catId) !== "in");
+  return `<div class="panel stack"><h3>Vorschau feste Posten</h3><div class="tw"><table class="t"><tr><th></th><th class="r">Einnahmen</th><th class="r">Ausgaben</th><th class="r">In Rücklagen</th><th class="r">Bleibt</th></tr>${prev}</table></div>
+      <div class="small">Auf den Monat umgerechnet: Einnahmen <b>${fE(mon.in)}</b>, feste Ausgaben <b>${fE(mon.fix + mon.var)}</b>, Rücklagen <b>${fE(mon.save)}</b>.</div>
+      ${rare.length ? `<div class="tw"><table class="t"><tr><th>Nicht monatlich</th><th>Rhythmus</th><th class="r">Betrag</th><th class="r">je Monat</th></tr>${rare.map((r) => `<tr><td>${esc(r.name || catName(r.catId))}</td><td>${RH[r.rhythm]}</td><td class="r">${fE(recBase(r, today()))}</td><td class="r">${fE(per(r))}</td></tr>`).join("")}</table></div>` : ""}</div>`;
+}
+function selPanelHtml() {
+  const sel = st.a.sel, ck = (attr, v, on, label) => `<label class="c"><input type="checkbox" data-ak="${attr}" value="${esc(v)}" ${on ? "checked" : ""}><span>${esc(label)}</span></label>`;
+  const kinds = Object.entries(KINDS).map(([k, l]) => ck("kinds", k, sel.kinds.includes(k), l)).join("");
+  const blocks = Object.keys(KINDS).map((k) => {
+    const groups = [...new Set(db.cats.filter((c) => c.kind === k).map((c) => c.group))];
+    return `<div class="stack" style="gap:6px"><div class="eyebrow">${KINDS[k]}</div>${groups.map((g) => { const key = k + "|" + g, open = (st.a.og || []).includes(key), cs = db.cats.filter((c) => c.kind === k && c.group === g), nSel = cs.filter((c) => sel.cats.includes(c.id)).length;
+      return `<div><div class="row between" style="gap:6px">${ck("groups", key, sel.groups.includes(key), g)}<button class="link" data-act="a-og" data-k="${esc(key)}">${open ? "Kategorien ▴" : `Kategorien ▾${nSel ? ` (${nSel})` : ""}`}</button></div>${open ? `<div class="selcats">${cs.map((c) => ck("cats", c.id, sel.cats.includes(c.id), c.name)).join("")}</div>` : ""}</div>`; }).join("")}</div>`;
+  }).join("");
+  return `<div class="panel stack"><div class="row between"><h3>Auswahl</h3><span class="row" style="gap:4px"><button class="link" data-act="a-selclear">Alles</button><button data-act="a-seldone">Fertig</button></span></div>
+    <div class="eyebrow">Arten</div><div class="selgrid">${kinds}${ck("budget", "1", sel.budget, "Kategorien mit Budget")}</div>
+    <div class="eyebrow">Obergruppen und Kategorien</div><div class="selcols">${blocks}</div>
+    <label class="f">Text in Notiz oder Kategorie<input data-ak="text" value="${esc(sel.text)}" placeholder="z. B. Inspektion"></label>
+    <p class="hint">Gewählt wird alles, was zu mindestens einem Haken passt. Ohne Haken wird alles ausgewertet.</p></div>`;
+}
+function reportBarHtml() {
+  const list = reportList(), a = st.a;
+  const chips = list.filter((r) => !reportHidden(r.id)).map((r) => `<button class="chipbtn" aria-pressed="${a.rid === r.id && !a.dirty}" data-act="a-rep" data-id="${r.id}">${esc(r.name)}</button>`).join("");
+  const manage = a.manage ? `<div class="panel stack"><div class="row between"><h3>Auswertungen anordnen</h3><button data-act="a-manage">Fertig</button></div>${list.map((r, i) => `<div class="row between" style="border-bottom:1px solid var(--line);padding:4px 0"><span>${esc(r.name)} ${r.own ? '<span class="chip">eigene</span>' : ""}${reportHidden(r.id) ? ' <span class="muted small">ausgeblendet</span>' : ""}</span><span class="row" style="gap:2px"><button class="link" data-act="a-up" data-id="${r.id}" ${i ? "" : "disabled"} aria-label="Nach oben">↑</button><button class="link" data-act="a-down" data-id="${r.id}" ${i < list.length - 1 ? "" : "disabled"} aria-label="Nach unten">↓</button><button class="link" data-act="a-hide" data-id="${r.id}">${reportHidden(r.id) ? "Einblenden" : "Ausblenden"}</button>${r.own ? delBtn("a-del", r.id) : ""}</span></div>`).join("")}<p class="hint">Standardauswertungen lassen sich ausblenden und verschieben. Eigene Auswertungen kannst du außerdem löschen.</p></div>` : "";
+  const saveBox = a.saving ? `<div class="row"><input id="a-name" placeholder="Name der Auswertung" value="${esc(a.saveName || "")}" style="flex:1;min-width:180px"><button data-act="a-saveok">Speichern</button><button class="link" data-act="a-saveno">Abbrechen</button></div>` : "";
+  return `<div class="row" style="gap:6px">${chips}</div><div class="row" style="gap:4px"><button class="link" data-act="a-save" style="padding-left:0">＋ Als eigene Auswertung speichern</button><button class="link" data-act="a-manage">Liste anpassen</button></div>${saveBox}${manage}`;
+}
+function viewAuswertungen() {
+  CW_ = window.innerWidth < 600 ? 380 : 640;
+  const a = st.a, res = computeA(), r = res.r, rep = reportList().find((x) => x.id === a.rid);
+  const head = `<div class="panel stack"><div class="row" style="gap:6px">${PERIODS.map(([k, l]) => `<button class="chipbtn" aria-pressed="${a.period === k}" data-act="a-period" data-v="${k}">${l}</button>`).join("")}</div>
+    ${a.period === "custom" ? `<div class="grid2"><label class="f">Von<input type="date" data-ak="from" value="${r.from}"></label><label class="f">Bis<input type="date" data-ak="to" value="${r.to}"></label></div>` : `<div class="row between"><button class="ghost" data-act="a-mv" data-n="-1" aria-label="Zurück">‹</button><h2>${esc(r.label)}</h2><button class="ghost" data-act="a-mv" data-n="1" aria-label="Weiter">›</button></div>`}
+    <div class="row between"><span><span class="muted small">Auswahl:</span> <b>${esc(selDesc(a.sel))}</b></span><button class="ghost" data-act="a-seledit">${a.edit ? "Auswahl schließen" : "Auswahl ändern"}</button></div></div>`;
+  const title = `<div class="row between"><div><div class="eyebrow">${rep ? esc(rep.name) + (a.dirty ? " · angepasst" : "") : "Auswertung"}</div><h2>${esc(r.label)}</h2></div><span class="row" style="gap:6px"><button class="ghost" data-act="a-exp" data-fmt="pdf">PDF</button><button class="ghost" data-act="a-exp" data-fmt="xlsx">Excel</button></span></div>`;
+  const charts = chartsOf(res).map((c) => `<div class="panel stack"><h3>${esc(c.title)}</h3>${toSvg(c.ch, c.title)}${c.hint ? `<p class="hint">${c.hint}</p>` : ""}</div>`).join("");
+  const top = res.top.length > 1 ? `<div class="panel"><h3 style="margin-bottom:6px">Die ${Math.min(10, res.top.length)} größten Buchungen</h3>${res.top.map(txRow).join("")}</div>` : "";
+  const txs = `<div class="panel"><div class="row between"><h3>Buchungen</h3><button class="ghost" data-act="a-tx">${a.showTx ? "Ausblenden" : `Alle anzeigen (${res.list.length})`}</button></div>${a.showTx ? res.list.map(txRow).join("") || '<div class="muted">Keine Buchungen.</div>' : ""}</div>`;
+  const inNow = res.mk === "all" && r.from <= today() && r.to >= today().slice(0, 8) + "01";
+  const empty = !res.list.length ? `<div class="empty">Im gewählten Zeitraum gibt es für diese Auswahl keine Buchungen.</div>` : "";
+  return `<div class="stack">${reportBarHtml()}${head}${a.edit ? selPanelHtml() : ""}${title}${empty}${kpiHtml(res)}${charts}${cmpTableHtml(res)}${catTableHtml(res)}${potTableHtml(res)}${top}${txs}${inNow ? vorschauHtml() : ""}</div>`;
+}
+
+/* ---------- Ausgabe der Auswertung als PDF und Excel ---------- */
+async function exportA(fmt) {
+  CW_ = 640;
+  const res = computeA(), a = st.a, r = res.r, rep = reportList().find((x) => x.id === a.rid);
+  const name = (rep && !a.dirty ? rep.name : "Auswertung").replace(/[^\wäöüÄÖÜß-]+/g, "_") + "_" + r.from.slice(0, 7) + (r.months.length > 1 ? "_bis_" + r.to.slice(0, 7) : "");
+  const title = (rep ? rep.name + (a.dirty ? " (angepasst)" : "") : "Auswertung") + " · " + r.label, sub = `Auswahl: ${selDesc(a.sel)} · Stand ${fDate(today())}`;
+  const s = res.s, mk = res.mk, em = res.em || 1;
+  const over = mk === "all"
+    ? [["Einnahmen", s.in], ["Feste Ausgaben", s.fix], ["Laufende Ausgaben", s.var], ["davon aus Rücklagen bezahlt", s.pot], ["In Rücklagen eingezahlt", s.save], ["Rücklagen aufgelöst", s.back], ["Übrig", s.rest]]
+    : [[MKL[mk], res.main], ["Ø je Monat", res.main / em], [(res.cr.same ? "Vorjahr" : "Vorzeitraum") + (res.cr.cut ? " bis zum gleichen Tag" : ""), res.prevMain], ...(res.cr.same ? [] : [["Vorjahr" + (res.cr.cut ? " bis zum gleichen Tag" : ""), res.yrMain]]), ...(res.proj != null ? [["Hochrechnung Jahresende", res.proj]] : [])];
+  const monthRows = res.monthly.map((x) => (mk === "all" ? [mName(x.ym), x.s.in, x.s.out, x.s.save, x.s.rest] : [mName(x.ym), x.main]));
+  const asc = [...res.list].sort((p, q) => p.date.localeCompare(q.date));
+  if (fmt === "xlsx") {
+    const sections = [
+      { title: "Übersicht", data: { cols: [{ h: title, wch: 44 }, { h: "Betrag", eur: true, wch: 16 }], rows: [...over.map(([l, v]) => [l, v]), ["", ""], [sub, ""]] } },
+      { title: "Kategorien", data: { cols: [{ h: "Art", wch: 20 }, { h: "Gruppe", wch: 20 }, { h: "Kategorie", wch: 26 }, { h: "Betrag", eur: true, wch: 14 }, { h: "Anteil %", wch: 10 }, { h: "Ø je Monat", eur: true, wch: 14 }, { h: "Vorjahr", eur: true, wch: 14 }, { h: "Differenz", eur: true, wch: 14 }], rows: res.catTable.flatMap((t) => t.rows.map((x) => [KINDS[t.kind], x.group, x.name, x.v, t.total ? Math.round((x.v / t.total) * 1000) / 10 : "", x.v / em, x.p, x.v - x.p])) } },
+      { title: "Monate", data: { cols: mk === "all" ? [{ h: "Monat", wch: 16 }, { h: "Einnahmen", eur: true, wch: 14 }, { h: "Ausgaben", eur: true, wch: 14 }, { h: "In Rücklagen", eur: true, wch: 14 }, { h: "Übrig", eur: true, wch: 14 }] : [{ h: "Monat", wch: 16 }, { h: MKL[mk], eur: true, wch: 14 }], rows: monthRows } },
+      { title: "Größte Buchungen", data: { cols: [{ h: "Datum", wch: 12 }, { h: "Kategorie", wch: 26 }, { h: "Notiz", wch: 30 }, { h: "Betrag", eur: true, wch: 14 }], rows: res.top.map((e) => [fDate(e.date), catName(e.catId), e.note, e.amount]) } },
+      { title: "Buchungen", data: { cols: [{ h: "Datum", wch: 12 }, { h: "Art", wch: 20 }, { h: "Gruppe", wch: 20 }, { h: "Kategorie", wch: 26 }, { h: "Notiz", wch: 30 }, { h: "Betrag", eur: true, wch: 14 }, { h: "Fester Posten", wch: 14 }, { h: "Aus Rücklage", wch: 20 }], rows: asc.map((e) => [fDate(e.date), kindName(e.kind), cat(e.catId)?.group || "", catName(e.catId), e.note, signed(e), e.rec ? "ja" : "", e.pot ? catName(e.pot) : ""]) } },
+    ];
+    if (res.budget && res.budget.length) sections.push({ title: "Budget", data: { cols: [{ h: "Kategorie", wch: 26 }, { h: "Ausgegeben", eur: true, wch: 14 }, { h: "Budget im Zeitraum", eur: true, wch: 18 }, { h: "Rest", eur: true, wch: 14 }], rows: res.budget.map((b) => [b.name, b.spent, b.budget, b.budget - b.spent]) } });
+    if (res.pots && res.pots.length) sections.push({ title: "Rücklagen", data: { cols: [{ h: "Rücklage", wch: 24 }, { h: "Anfang", eur: true, wch: 14 }, { h: "Eingezahlt", eur: true, wch: 14 }, { h: "Entnommen", eur: true, wch: 14 }, { h: "Aufgelöst", eur: true, wch: 14 }, { h: "Ende", eur: true, wch: 14 }], rows: res.pots.map((x) => [x.name, x.start, x.inn, x.paid, x.back, x.end]) } });
+    return offer(name + ".xlsx", await makeXlsxOwn({ sections }));
+  }
+  const blocks = [{ title: "Übersicht", cols: ["", "Betrag"], widths: [0.7, 0.3], right: [0, 1], rows: over.map(([l, v], i) => (mk === "all" && i === over.length - 1 ? { bold: 1, cells: [l, fE(v)] } : [l, fE(v)])) }];
+  for (const c of chartsOf(res)) blocks.push({ title: c.title, chart: c.ch });
+  if (mk === "all") blocks.push({ title: "Vergleich" + (res.cr.cut ? " (bis zum gleichen Tag)" : ""), cols: ["", "Zeitraum", res.cr.same ? "Vorjahr" : "Vorzeitraum", ...(res.cr.same ? [] : ["Vorjahr"])], widths: res.cr.same ? [0.4, 0.3, 0.3] : [0.34, 0.22, 0.22, 0.22], right: [0, 1, 1, 1], rows: [["Einnahmen", "in"], ["Feste Ausgaben", "fix"], ["Laufende Ausgaben", "var"], ["In Rücklagen", "save"], ["Übrig", "rest"]].map(([l, k]) => [l, fE(s[k]), fE(res.sp[k]), ...(res.cr.same ? [] : [fE(res.sy[k])])]) });
+  for (const t of res.catTable) blocks.push({ title: KINDS[t.kind] + " nach Kategorien", cols: ["Kategorie", "Gruppe", "Betrag", "Anteil", "Ø je Monat", "Vorjahr"], widths: [0.26, 0.18, 0.15, 0.11, 0.15, 0.15], right: [0, 0, 1, 1, 1, 1], rows: [...t.rows.map((x) => [x.name, x.group, fE(x.v), pct(x.v, t.total), fE(x.v / em), x.p ? fE(x.p) : "–"]), { bold: 1, cells: ["Summe", "", fE(t.total), "", fE(t.total / em), fE(t.prevTotal)] }] });
+  if (res.pots && res.pots.length) blocks.push({ title: "Rücklagen im Zeitraum", cols: ["Rücklage", "Anfang", "Eingezahlt", "Entnommen", "Aufgelöst", "Ende"], widths: [0.25, 0.15, 0.15, 0.15, 0.15, 0.15], right: [0, 1, 1, 1, 1, 1], rows: res.pots.map((x) => [x.name, fE(x.start), fE(x.inn), fE(x.paid), fE(x.back), fE(x.end)]) });
+  if (res.top.length) blocks.push({ title: "Größte Buchungen", cols: ["Datum", "Kategorie", "Notiz", "Betrag"], widths: [0.14, 0.3, 0.38, 0.18], right: [0, 0, 0, 1], rows: res.top.map((e) => [fDate(e.date), catName(e.catId), e.note, fE(e.amount)]) });
+  if (asc.length && asc.length <= 400) blocks.push({ title: "Buchungen", cols: ["Datum", "Kategorie", "Notiz", "Betrag"], widths: [0.14, 0.3, 0.38, 0.18], right: [0, 0, 0, 1], rows: asc.map((e) => [fDate(e.date), catName(e.catId), e.note, sgn(e)]) });
+  offer(name + ".pdf", await pdfTable(title, sub, blocks));
+}
+
+/* ---------- Aktionen der Auswertungen ---------- */
+function aChanged() { st.a.dirty = true; st.a.openCat = null; render(); }
+function savePrefs() { db.rprefs = db.rprefs || { order: [], hidden: [] }; save(); }
+Object.assign(ACT, {
+  "a-rep"(b) { const r = reportList().find((x) => x.id === b.dataset.id); if (r) { applyReport(r); render(); } },
+  "a-period"(b) { const a = st.a, r = aRange(a), v = b.dataset.v; if (v === "custom") { a.from = r.from; a.to = r.to < today() ? r.to : today(); } else a.anchor = (a.period === "custom" ? (a.to || today()).slice(0, 7) : r.months[r.months.length - 1] < today().slice(0, 7) ? r.months[r.months.length - 1] : today().slice(0, 7)); if (v === "year" && a.anchor) a.anchor = a.anchor.slice(0, 4) + "-01"; if (v === "quarter" && a.anchor) a.anchor = mAdd(a.anchor.slice(0, 4) + "-01", Math.floor((+a.anchor.slice(5) - 1) / 3) * 3); a.period = v; aChanged(); },
+  "a-mv"(b) { const a = st.a; a.anchor = mAdd(a.anchor || today().slice(0, 7), +b.dataset.n * (STEP[a.period] || 1)); aChanged(); },
+  "a-seledit"() { st.a.edit = !st.a.edit; render(); },
+  "a-seldone"() { st.a.edit = false; render(); },
+  "a-selclear"() { st.a.sel = emptySel(); aChanged(); },
+  "a-og"(b) { const og = (st.a.og = st.a.og || []), i = og.indexOf(b.dataset.k); if (i >= 0) og.splice(i, 1); else og.push(b.dataset.k); render(); },
+  "a-drill"(b) { const k = b.dataset.k; if (!k) return; const sel = emptySel(); sel.text = st.a.sel.text; if (k.startsWith("g:")) sel.groups = [k.slice(2)]; else sel.cats = [k.slice(2)]; st.a.sel = sel; aChanged(); window.scrollTo(0, 0); },
+  "a-cat"(b) { st.a.openCat = st.a.openCat === b.dataset.id ? null : b.dataset.id; render(); },
+  "a-tx"() { st.a.showTx = !st.a.showTx; render(); },
+  "a-exp"(b) { exportA(b.dataset.fmt).catch(() => toast("Die Datei konnte nicht erstellt werden.")); },
+  "a-save"() { st.a.saving = true; const rep = reportList().find((x) => x.id === st.a.rid); st.a.saveName = rep ? rep.name + (st.a.dirty ? " (eigene)" : " (Kopie)") : ""; render(); document.getElementById("a-name")?.focus(); },
+  "a-saveno"() { st.a.saving = false; render(); },
+  "a-saveok"() {
+    const nm = (document.getElementById("a-name")?.value || "").trim(); if (!nm) return toast("Bitte einen Namen eingeben.");
+    const a = st.a, cur = today().slice(0, 7), r = { id: uid(), name: nm, period: a.period, sel: clone(a.sel) };
+    if (a.period === "custom") { r.from = aRange(a).from; r.to = aRange(a).to; }
+    else { const base = anchorFor(a.period, 0), n = STEP[a.period]; r.off = Math.round(((+a.anchor.slice(0, 4) - +base.slice(0, 4)) * 12 + +a.anchor.slice(5) - +base.slice(5)) / n); }
+    delete r.sel.catNames; db.reports = db.reports || []; db.reports.push(r); savePrefs(); a.saving = false; a.rid = r.id; a.dirty = false; render(); toast(`Auswertung „${nm}“ gespeichert`);
+  },
+  "a-manage"() { st.a.manage = !st.a.manage; render(); },
+  "a-up"(b) { const ids = reportList().map((r) => r.id), i = ids.indexOf(b.dataset.id); if (i > 0) { [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; db.rprefs = { ...(db.rprefs || {}), order: ids, hidden: db.rprefs?.hidden || [] }; savePrefs(); render(); } },
+  "a-down"(b) { const ids = reportList().map((r) => r.id), i = ids.indexOf(b.dataset.id); if (i >= 0 && i < ids.length - 1) { [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; db.rprefs = { ...(db.rprefs || {}), order: ids, hidden: db.rprefs?.hidden || [] }; savePrefs(); render(); } },
+  "a-hide"(b) { const h = new Set(db.rprefs?.hidden || []); if (h.has(b.dataset.id)) h.delete(b.dataset.id); else h.add(b.dataset.id); db.rprefs = { order: db.rprefs?.order || [], hidden: [...h] }; savePrefs(); render(); },
+  "a-del"(b) { if (!sure("a-del", b.dataset.id)) return; db.reports = (db.reports || []).filter((r) => r.id !== b.dataset.id); if (st.a.rid === b.dataset.id) applyReport(PRESETS[0]); savePrefs(); render(); toast("Auswertung gelöscht"); },
+});
+function bindA(e) {
+  const el = e.target, k = el.dataset.ak; if (!k) return false;
+  const sel = st.a.sel;
+  if (k === "text") { sel.text = el.value; if (e.type === "change") aChanged(); else st.a.dirty = true; return true; }
+  if (e.type !== "change") return true;
+  if (k === "from" || k === "to") { st.a[k] = el.value; aChanged(); return true; }
+  if (k === "budget") { sel.budget = el.checked; aChanged(); return true; }
+  const arr = sel[k], i = arr.indexOf(el.value); if (el.checked && i < 0) arr.push(el.value); if (!el.checked && i >= 0) arr.splice(i, 1);
+  aChanged(); return true;
+}
+
 const app = document.getElementById("app");
 app.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; if (b.tagName !== "BUTTON") { const inner = e.target.closest("button, a, input, select, label"); if (inner && inner !== b && b.contains(inner)) return; } const f = ACT[b.dataset.act]; if (f) f(b); });
 function bind(e) {
   const el = e.target;
+  if (bindA(e)) return;
   if (el.dataset.q) { const was = st.q.catId; st.q[el.dataset.q] = el.value; if (el.dataset.q === "catId" && (el.value === OWN || was === OWN)) { render(); document.querySelector('[data-q="catOwn"]')?.focus(); } if (el.dataset.q === "pot") render(); return; }
   if (el.dataset.s) { st.s[el.dataset.s] = el.value; if (e.type === "change" || el.dataset.s !== "text") render(); return; }
   if (!el.dataset.p || !st.form) return;
@@ -600,14 +1025,16 @@ function bind(e) {
 app.addEventListener("input", (e) => { if (e.target.dataset.s && e.target.dataset.s !== "text") return; if (e.target.dataset.s === "text") { st.s.text = e.target.value; return; } bind(e); });
 app.addEventListener("change", (e) => {
   const el = e.target;
-  if (el.id === "imp") { const f = el.files[0]; if (!f) return; f.text().then((t) => { let j; try { j = JSON.parse(t); } catch { return toast("Die Datei ist keine gültige Sicherung."); } if (!j || j.app !== "Haushaltsbuch" || !j.db || !Array.isArray(j.db.tx)) return toast("Die Datei ist keine Sicherung des Haushaltsbuchs."); try { localStorage.setItem(UNDO, localStorage.getItem(KEY) || JSON.stringify(db)); } catch {} localStorage.setItem(KEY, JSON.stringify(j.db)); load(); db.meta.dirtySince = null; save(true); st.form = null; render(); toast(`Sicherung eingespielt: ${db.tx.length} Buchungen, ${db.recs.length} feste Posten`); }); return; }
+  if (el.id === "imp") { const f = el.files[0]; if (!f) return; f.text().then((t) => { let j; try { j = JSON.parse(t); } catch { return toast("Die Datei ist keine gültige Sicherung."); } if (!j || j.app !== "Haushaltsbuch" || !j.db || !Array.isArray(j.db.tx)) return toast("Die Datei ist keine Sicherung des Haushaltsbuchs."); try { localStorage.setItem(UNDO, localStorage.getItem(KEY) || JSON.stringify(db)); } catch {} localStorage.setItem(KEY, JSON.stringify(j.db)); load(); db.meta.dirtySince = null; save(true); st.form = null; applyReport(PRESETS[0]); render(); toast(`Sicherung eingespielt: ${db.tx.length} Buchungen, ${db.recs.length} feste Posten`); }); return; }
   bind(e);
 });
 load();
+st.a = { rid: "p1", dirty: false, period: "month", anchor: null, from: null, to: null, sel: emptySel(), edit: false, manage: false, saving: false, og: [], openCat: null, showTx: false };
+applyReport(PRESETS[0]);
 render();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 try { navigator.storage?.persist?.(); } catch {}
-window.__hb = { get db() { return db; }, st };
+window.__hb = { get db() { return db; }, st, computeA };
 })();
 </script>
 </body>
